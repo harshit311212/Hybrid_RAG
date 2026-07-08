@@ -1,0 +1,42 @@
+SYSTEM ARCHITECTURE OVERVIEW
+============================
+
+This document describes the high-level architecture of the data processing pipeline
+used across all production services.
+
+DATA INGESTION:
+
+The ingestion layer accepts data from three primary sources: HTTP webhooks, message
+queue consumers, and scheduled batch jobs. All sources normalise data into a common
+internal schema before passing it to the processing layer.
+
+Idempotency keys are used to prevent duplicate processing when retries occur.
+Each event carries a unique ID that is checked against a Redis cache before
+any downstream work begins.
+
+DATA PROCESSING:
+
+The processing layer consists of a series of stateless workers that can be scaled
+horizontally. Workers communicate exclusively through the message queue and do not
+share mutable state.
+
+Transformations are declarative and version-controlled. A configuration change to
+a transformation requires a new deployment and does not affect in-flight messages.
+
+STORAGE:
+
+All processed data is written to a PostgreSQL database using the CQRS pattern.
+The write side uses transactional writes with optimistic locking. The read side
+uses materialised views that are refreshed on a configurable schedule.
+
+Backups run every six hours and are stored in an S3-compatible object store.
+Retention is 30 days for daily snapshots and 7 days for hourly snapshots.
+
+MONITORING:
+
+Metrics are emitted as Prometheus-format counters and histograms. Dashboards are
+available in Grafana. Alerts are configured for error rate, latency p99, and queue
+depth thresholds.
+
+On-call rotation is managed via PagerDuty. Each engineer spends one week per quarter
+on primary on-call duty.

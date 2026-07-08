@@ -1,0 +1,49 @@
+version: "3.9"
+
+services:
+  # ── ChromaDB Vector Store ──────────────────────────────────────────────────
+  chromadb:
+    image: chromadb/chroma:0.6.3
+    container_name: hybrid_rag_chroma
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    environment:
+      - IS_PERSISTENT=TRUE
+      - PERSIST_DIRECTORY=/chroma/chroma
+      - ANONYMIZED_TELEMETRY=FALSE
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── RAG Ingestion Pipeline ─────────────────────────────────────────────────
+  rag-ingestion:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hybrid_rag_ingestion
+    depends_on:
+      chromadb:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # Override CHROMA_HOST to use the Docker service name
+      - CHROMA_HOST=chromadb
+      - CHROMA_USE_SERVER=true
+    volumes:
+      # Mount local data directory into the container
+      - ./data:/app/data
+      # Mount docs directory for document ingestion
+      - ./docs:/app/docs:ro
+    # Keep container alive for interactive use; override in CI
+    command: ["python", "-m", "src.main", "stats"]
+
+volumes:
+  chroma_data:
+    driver: local

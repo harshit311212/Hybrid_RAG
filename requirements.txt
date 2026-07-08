@@ -1,0 +1,53 @@
+# ── Core Framework ─────────────────────────────────────────────────────────────
+langchain>=0.3.0
+langchain-community>=0.3.0
+langchain-text-splitters>=0.3.0
+
+# ── Embedding — BGE-M3 (local, default) ───────────────────────────────────────
+FlagEmbedding>=1.2.0
+
+# ── Embedding — Gemini API (optional, set EMBEDDING_PROVIDER=gemini) ──────────
+# Free via Google AI Studio — no billing required
+google-genai>=0.8.0
+
+# ── Reranker — Cohere API (optional, set RERANKER_PROVIDER=cohere) ────────────
+# Free tier: 1,000 calls/month
+cohere>=5.0.0
+
+# requests is already a transitive dep but listed explicitly for Jina reranker
+requests>=2.31.0
+
+# ── LLM Generation (Phase 3) ──────────────────────────────────────────────────
+# openai SDK is used for DeepSeek (OpenAI-compatible endpoint)
+openai>=1.30.0
+
+# ── Vector Store ───────────────────────────────────────────────────────────────
+chromadb>=0.6.0
+faiss-cpu>=1.8.0           # FAISS ANN fallback for large-scale dedup
+
+# ── Sparse Search ──────────────────────────────────────────────────────────────
+rank_bm25>=0.2.2
+
+# ── Document Parsing ───────────────────────────────────────────────────────────
+pypdf>=4.3.0               # PDF primary extractor
+pdfminer.six>=20221105     # PDF fallback / complex layouts
+beautifulsoup4>=4.12.0     # HTML parsing
+lxml>=5.2.0                # BeautifulSoup HTML parser backend
+markdown>=3.6.0            # Markdown → HTML conversion
+
+# ── Config & Validation ────────────────────────────────────────────────────────
+python-dotenv>=1.0.0
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+
+# ── Utilities ──────────────────────────────────────────────────────────────────
+loguru>=0.7.2
+numpy>=1.26.0
+scipy>=1.13.0
+tiktoken>=0.7.0            # Token counting
+tqdm>=4.66.0               # Progress bars
+
+# ── Testing ────────────────────────────────────────────────────────────────────
+pytest>=8.2.0
+pytest-asyncio>=0.23.0
+fpdf2>=2.7.9               # Generate PDF fixtures in tests

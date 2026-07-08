@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>API Reference — Platform v2</title>
+</head>
+<body>
+  <nav>
+    <a href="/">Home</a>
+    <a href="/docs">Docs</a>
+    <a href="/api">API</a>
+  </nav>
+
+  <main>
+    <h1>API Reference</h1>
+    <p>
+      This reference documents all public endpoints exposed by the Platform v2 API.
+      All endpoints require an API key passed as a Bearer token in the Authorization header.
+    </p>
+
+    <h2>Authentication</h2>
+    <p>
+      Authenticate by including your API key in every request header:
+    </p>
+    <pre><code>Authorization: Bearer &lt;your-api-key&gt;</code></pre>
+    <p>
+      API keys can be created and revoked from the developer portal. Keys never expire
+      but can be rotated at any time without downtime.
+    </p>
+
+    <h2>Endpoints</h2>
+
+    <h3>POST /v2/documents/ingest</h3>
+    <p>
+      Submit a document for ingestion. The document will be parsed, chunked, and indexed
+      asynchronously. Returns a job ID that can be polled for status.
+    </p>
+    <p><strong>Request body:</strong></p>
+    <ul>
+      <li><code>file</code> (multipart) — The document file. Supported formats: PDF, DOCX, TXT, MD.</li>
+      <li><code>strategy</code> (string, optional) — Chunking strategy. Default: <code>recursive</code>.</li>
+      <li><code>collection</code> (string, optional) — Target collection name. Default: <code>default</code>.</li>
+    </ul>
+    <p><strong>Response:</strong></p>
+    <pre><code>{ "job_id": "abc123", "status": "queued", "estimated_seconds": 12 }</code></pre>
+
+    <h3>GET /v2/documents/{job_id}</h3>
+    <p>
+      Poll the status of an ingestion job. Returns <code>queued</code>, <code>processing</code>,
+      <code>done</code>, or <code>error</code>.
+    </p>
+
+    <h3>POST /v2/query</h3>
+    <p>
+      Submit a natural language query. Returns the top-k most relevant document chunks
+      along with a generated answer grounded in those chunks.
+    </p>
+    <p><strong>Request body:</strong></p>
+    <ul>
+      <li><code>query</code> (string, required) — The question to answer.</li>
+      <li><code>top_k</code> (integer, optional) — Number of chunks to retrieve. Default: 5.</li>
+      <li><code>collection</code> (string, optional) — Collection to query. Default: <code>default</code>.</li>
+    </ul>
+
+    <h2>Rate Limits</h2>
+    <p>
+      The API enforces the following rate limits per API key:
+    </p>
+    <ul>
+      <li>Ingestion: 100 requests per minute</li>
+      <li>Query: 500 requests per minute</li>
+    </ul>
+    <p>
+      When a rate limit is exceeded, the API returns a <code>429 Too Many Requests</code>
+      response with a <code>Retry-After</code> header indicating when you may retry.
+    </p>
+  </main>
+
+  <footer>
+    <p>© 2025 Platform Inc. All rights reserved.</p>
+  </footer>
+
+  <script>
+    // This script block should be stripped by the HTML loader.
+    console.log("Tracking initialised");
+  </script>
+</body>
+</html>
