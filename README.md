@@ -1,38 +1,75 @@
-# Hybrid RAG Pipeline — Phase 1
+# Hybrid RAG Pipeline
 
-> **Production-grade Retrieval-Augmented Generation with Dense + Sparse Hybrid Search**
+> **Production-grade Retrieval-Augmented Generation with Dense + Sparse Hybrid Search, LLM Generation, and Evaluation**
+
+A complete end-to-end RAG pipeline featuring multi-format document ingestion, hybrid retrieval (ChromaDB + BM25) with cross-encoder reranking, grounded answer generation using LLMs with citation verification, and an automated evaluation suite.
 
 ## Architecture
 
+The system is organized into four main phases:
+
+### Phase 1: Ingestion & Indexing
 ```
 Documents (MD / TXT / HTML / PDF)
         │
-        ▼
-  ┌─────────────┐     raw/processed sidecars
+  ┌─────▼───────┐     raw/processed sidecars
   │  Loaders    │ ──────────────────────────► data/
-  └──────┬──────┘
-         │  list[RawDocument]
-         ▼
-  ┌─────────────┐   fixed | recursive | semantic
+  └─────┬───────┘
+  ┌─────▼───────┐   fixed | recursive | semantic
   │  Chunkers   │
-  └──────┬──────┘
-         │  list[Chunk]
-         ▼
-  ┌──────────────┐
+  └─────┬───────┘
+  ┌─────▼────────┐
   │  BGEEmbed    │  BGE-M3 (BAAI/bge-m3)
-  └──────┬───────┘
-         │  np.ndarray  (N, 768)
-         ▼
-  ┌────────────────┐
+  └─────┬────────┘
+  ┌─────▼──────────┐
   │  Deduplicator  │  cosine sim > 0.95 → skip
-  └──────┬─────────┘
-         │  filtered chunks + embeddings
-         ▼
-  ┌──────────────────────────────────────────┐
+  └─────┬──────────┘
+  ┌─────▼────────────────────────────────────┐
   │             IndexManager                 │
   │  1. ChromaDB upsert (dense)              │
   │  2. BM25 rebuild + persist (sparse)      │
   └──────────────────────────────────────────┘
+```
+
+### Phase 2: Hybrid Retrieval
+```
+Query
+  │
+BGE-M3 embed (query)
+  │
+  ├─── ChromaDB dense search ──► top-10 by cosine similarity
+  │
+  └─── BM25 sparse search ──────► top-10 by BM25 score
+            │                              │
+            └─────── Weighted RRF ─────────┘
+                    (0.7 dense / 0.3 sparse)
+                         │
+                      top-20 fused candidates
+                         │
+                  BGE-Reranker-v2-M3
+                  cross-encoder scoring
+                         │
+                      top-5 final results
+```
+
+### Phase 3: Generation & Verification
+```
+top-5 results + Query
+  │
+  ▼
+Prompt Builder ──► System + Context + Query
+  │
+  ▼
+LLM Client (e.g. Gemini, OpenAI) ──► Initial Answer (with [id] citations)
+  │
+  ▼
+Citation Parser ──► Extracts citations
+  │
+  ▼
+LLM Judge (Verify) ──► Re-evaluates answer against cited chunks for grounding
+  │
+  ▼
+Final Generation Result (Answer, Confidence Score, Provenance)
 ```
 
 ## Quickstart
@@ -50,6 +87,7 @@ pip install -r requirements.txt
 ```bash
 cp .env.example .env
 ```
+Edit `.env` to add your API keys (e.g., `GEMINI_API_KEY`, `OPENAI_API_KEY`).
 
 ### 3. Start ChromaDB
 
@@ -65,7 +103,7 @@ Or run without Docker (in-process ephemeral mode — data is lost on exit):
 ### 4. Ingest documents
 
 ```bash
-# Ingest a directory (recursive, default recursive strategy)
+# Ingest a directory (recursive, default strategy)
 python -m src.main ingest --path docs/
 
 # Ingest with semantic chunking
@@ -75,16 +113,10 @@ python -m src.main ingest --path docs/ --strategy semantic
 python -m src.main ingest --path docs/ --force-reindex
 ```
 
-### 5. Check status
+### 5. Ask a question!
 
 ```bash
-python -m src.main stats
-```
-
-### 6. Run tests
-
-```bash
-pytest tests/ -v
+python -m src.main ask --query "How does the ingestion pipeline work?"
 ```
 
 ## Project Structure
@@ -94,34 +126,51 @@ Hybrid_RAG/
 ├── config/
 │   └── settings.py          # Pydantic settings (reads .env)
 ├── src/
-│   ├── ingestion/
-│   │   ├── loaders/         # MD / TXT / HTML / PDF loaders + factory
-│   │   ├── chunkers/        # fixed / recursive / semantic + factory
-│   │   ├── deduplicator.py  # cosine-sim near-duplicate filter
-│   │   ├── storage.py       # raw + processed document persistence
-│   │   └── pipeline.py      # end-to-end orchestrator
-│   ├── indexing/
-│   │   ├── embedder.py      # BGE-M3 FlagEmbedding wrapper
-│   │   ├── chroma_store.py  # ChromaDB dense index
-│   │   ├── bm25_store.py    # BM25 sparse index (rank_bm25)
-│   │   └── index_manager.py # atomic dual-index sync
-│   └── main.py              # CLI: ingest | stats | clear | rebuild-bm25
+│   ├── ingestion/           # Loaders, Chunkers, Deduplicator, Storage
+│   ├── indexing/            # Embedder, ChromaDB (Dense), BM25 (Sparse)
+│   ├── retrieval/           # Retriever, Fusion (RRF), Cross-Encoder Reranker
+│   ├── generation/          # LLM Client, Prompts, Citation Parsing, Scoring
+│   ├── evaluation/          # Metrics, Runner for automated evaluation
+│   └── main.py              # Central CLI entrypoint
 ├── tests/
-│   ├── fixtures/            # sample.md, sample.txt, sample.html, sample.pdf
-│   ├── conftest.py          # mock_settings, mock_embedder, ephemeral_chroma
-│   ├── test_loaders.py
-│   ├── test_chunkers.py
-│   ├── test_deduplicator.py
-│   └── test_pipeline.py
-├── data/                    # Created at runtime (gitignored)
-│   ├── raw/
-│   ├── processed/
-│   └── indexes/
-├── docker-compose.yml
-├── Dockerfile
-├── requirements.txt
-└── .env.example
+│   ├── fixtures/            # Sample documents (md, txt, html, pdf)
+│   └── ...                  # Unit test suite
+├── data/                    # Generated at runtime
+│   ├── raw/                 # Raw document copies
+│   ├── processed/           # Processed & chunked sidecars
+│   ├── indexes/             # BM25 sparse index persistence
+│   └── eval/                # Golden datasets and eval reports
+├── docker-compose.yml       # ChromaDB service
+├── Dockerfile               # Containerized environment
+├── requirements.txt         # Python dependencies
+└── .env.example             # Template environment variables
 ```
+
+## CLI Reference
+
+The `src.main` entrypoint exposes the following commands:
+
+### Ingestion & Indexing
+- **`ingest`**: Ingest documents into the pipeline.
+  `python -m src.main ingest --path <path> [--strategy fixed|recursive|semantic] [--force-reindex] [--no-recursive]`
+- **`stats`**: Print ChromaDB collection and BM25 index statistics.
+  `python -m src.main stats`
+- **`clear`**: Remove all chunks for a specific source file.
+  `python -m src.main clear --source <absolute-path>`
+- **`rebuild-bm25`**: Rebuild the BM25 index from current ChromaDB contents.
+  `python -m src.main rebuild-bm25`
+
+### Retrieval & Generation
+- **`search`**: Run a hybrid query and return retrieved chunks (Phase 2).
+  `python -m src.main search --query "Your query" [--top-k N] [--no-rerank] [--json]`
+- **`ask`**: Run the full pipeline to retrieve and generate a cited answer (Phase 3).
+  `python -m src.main ask --query "Your query" [--no-verify] [--json]`
+
+### Evaluation
+- **`eval`**: Run the evaluation suite on the current index using a golden dataset.
+  `python -m src.main eval [--dataset path/to/dataset.json]`
+- **`eval-chunking`**: Run the evaluation suite across all chunking strategies (fixed, semantic, recursive) to compare performance.
+  `python -m src.main eval-chunking [--dataset path/to/dataset.json] [--data-dir path/to/docs]`
 
 ## Chunking Strategies
 
@@ -131,75 +180,27 @@ Hybrid_RAG/
 | `recursive` | Separator hierarchy (headings → paragraphs → sentences) | Default; best for structured docs |
 | `semantic` | Embedding-similarity boundary detection | High-quality; expensive; topic-diverse docs |
 
-## CLI Reference
-
-```
-python -m src.main ingest --path <path> [--strategy fixed|recursive|semantic] [--force-reindex] [--no-recursive]
-python -m src.main stats
-python -m src.main clear --source <absolute-path>
-python -m src.main rebuild-bm25
-```
-
-## Environment Variables
+## Key Environment Variables
 
 See [`.env.example`](.env.example) for the full list with descriptions.
-
-Key variables:
 
 | Variable | Default | Description |
 |---|---|---|
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | Embedding model identifier |
 | `CHUNKING_STRATEGY` | `recursive` | `fixed` \| `recursive` \| `semantic` |
 | `CHUNK_SIZE` | `512` | Target chunk size in characters |
-| `CHUNK_OVERLAP` | `64` | Overlap between adjacent chunks |
-| `DEDUP_THRESHOLD` | `0.95` | Cosine similarity threshold for dedup |
 | `CHROMA_USE_SERVER` | `true` | `false` for dev without Docker |
 | `RETRIEVAL_TOP_K_DENSE` | `10` | Dense candidates from ChromaDB |
 | `RETRIEVAL_TOP_K_SPARSE` | `10` | Sparse candidates from BM25 |
 | `RRF_K_CONSTANT` | `60` | RRF damping factor |
-| `FUSION_WEIGHT_DENSE` | `0.7` | Dense ranking weight in RRF |
-| `FUSION_WEIGHT_SPARSE` | `0.3` | Sparse ranking weight in RRF |
-| `RRF_CANDIDATE_LIMIT` | `20` | Max candidates sent to reranker |
 | `RERANKER_ENABLED` | `true` | Enable cross-encoder reranking |
 | `RERANKER_MODEL` | `BAAI/bge-reranker-v2-m3` | Cross-encoder model |
-| `RERANKER_TOP_K_FINAL` | `5` | Final results after reranking |
+| `LLM_PROVIDER` | `gemini` | `gemini` \| `openai` |
+| `GEMINI_API_KEY` | - | API key for Gemini LLM |
+| `JUDGE_ENABLED` | `true` | Enable LLM-as-judge citation verification |
 
-## Phase 2 — Hybrid Retrieval
-
-```
-Query
-  │
-  ▼
-BGE-M3 embed (query)
-  │
-  ├─── ChromaDB dense search ──► top-10 by cosine similarity
-  │
-  └─── BM25 sparse search ──────► top-10 by BM25 score
-            │                              │
-            └─────── Weighted RRF ─────────┘
-                    (0.7 dense / 0.3 sparse)
-                         │
-                      top-20 fused candidates
-                         │
-                  BGE-Reranker-v2-M3
-                  cross-encoder scoring
-                         │
-                      top-5 final results
-                    (with full provenance)
-```
-
-### Search CLI
+## Running Tests
 
 ```bash
-# Basic search
-python -m src.main search --query "How do I configure environment variables?"
-
-# Custom top-k
-python -m src.main search --query "PostgreSQL migrations" --top-k 10
-
-# Skip reranker (faster, lower precision)
-python -m src.main search --query "Docker health check" --no-rerank
-
-# Machine-readable JSON output (one result per line)
-python -m src.main search --query "Redis caching" --json
+pytest tests/ -v
 ```
