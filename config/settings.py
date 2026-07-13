@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     )
 
     # ── API Keys (all optional depending on provider choice) ────────────────────
+    API_KEY: str = Field(
+        "", description="Optional authentication key for the FastAPI endpoints"
+    )
     DEEPSEEK_API_KEY: str = Field(
         "", description="DeepSeek cloud API key (Phase 2+ generation)"
     )

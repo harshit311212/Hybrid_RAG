@@ -128,7 +128,7 @@ class HybridRetriever:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
-    def retrieve(self, query: str) -> RetrievalResult:
+    def retrieve(self, query: str, dense_only: bool = False) -> RetrievalResult:
         """
         Run the full hybrid retrieval pipeline for ``query``.
 
@@ -136,6 +136,8 @@ class HybridRetriever:
         ----------
         query:
             The user's natural-language question.
+        dense_only:
+            If true, skips sparse (BM25) search and relies entirely on dense search.
 
         Returns
         -------
@@ -156,22 +158,44 @@ class HybridRetriever:
         logger.debug(f"Dense: {len(dense_results)} results")
 
         # ── Step 3: Sparse retrieval ───────────────────────────────────────────
-        sparse_results = self._bm25.search(
-            query,
-            top_k=cfg.RETRIEVAL_TOP_K_SPARSE,
-        )
-        logger.debug(f"Sparse: {len(sparse_results)} results")
+        if dense_only:
+            sparse_results = []
+            logger.debug("Sparse: skipped (dense_only mode)")
+        else:
+            sparse_results = self._bm25.search(
+                query,
+                top_k=cfg.RETRIEVAL_TOP_K_SPARSE,
+            )
+            logger.debug(f"Sparse: {len(sparse_results)} results")
 
-        # ── Step 4: RRF fusion ────────────────────────────────────────────────
-        fused = reciprocal_rank_fusion(
-            dense_results=dense_results,
-            sparse_results=sparse_results,
-            k=cfg.RRF_K_CONSTANT,
-            weight_dense=cfg.FUSION_WEIGHT_DENSE,
-            weight_sparse=cfg.FUSION_WEIGHT_SPARSE,
-            candidate_limit=cfg.RRF_CANDIDATE_LIMIT,
-        )
-        logger.debug(f"Fusion: {len(fused)} candidates after RRF")
+        # ── Step 4: RRF fusion / Passthrough ──────────────────────────────────
+        if dense_only:
+            # When dense only, we can just convert the dense dicts to FusedResults directly
+            fused = []
+            for i, d in enumerate(dense_results):
+                fused.append(
+                    FusedResult(
+                        id=d["id"],
+                        text=d["text"],
+                        metadata=d["metadata"],
+                        dense_rank=i + 1,
+                        dense_score=d["score"],
+                        sparse_rank=None,
+                        sparse_score=None,
+                        rrf_score=d["score"],  # Use cosine similarity directly
+                    )
+                )
+            logger.debug(f"Fusion: {len(fused)} candidates passed through (dense only)")
+        else:
+            fused = reciprocal_rank_fusion(
+                dense_results=dense_results,
+                sparse_results=sparse_results,
+                k=cfg.RRF_K_CONSTANT,
+                weight_dense=cfg.FUSION_WEIGHT_DENSE,
+                weight_sparse=cfg.FUSION_WEIGHT_SPARSE,
+                candidate_limit=cfg.RRF_CANDIDATE_LIMIT,
+            )
+            logger.debug(f"Fusion: {len(fused)} candidates after RRF")
 
         # ── Step 5: Reranking ─────────────────────────────────────────────────
         reranker_applied = False

@@ -1,15 +1,15 @@
 # Hybrid RAG Pipeline
 
-> **Production-grade Retrieval-Augmented Generation with Dense + Sparse Hybrid Search, LLM Generation, and Evaluation**
+> **Production-grade Retrieval-Augmented Generation with Dense + Sparse Hybrid Search, LLM Generation, Evaluation, and a React Dashboard**
 
-A complete end-to-end RAG pipeline featuring multi-format document ingestion, hybrid retrieval (ChromaDB + BM25) with cross-encoder reranking, grounded answer generation using LLMs with citation verification, and an automated evaluation suite.
+A complete end-to-end RAG pipeline featuring multi-format document ingestion, hybrid retrieval (ChromaDB + BM25) with cross-encoder reranking, grounded answer generation using LLMs with citation verification, an automated evaluation suite, and a modern React dashboard.
 
 ## Architecture
 
-The system is organized into four main phases:
+The system is organized into five main phases:
 
 ### Phase 1: Ingestion & Indexing
-```
+```text
 Documents (MD / TXT / HTML / PDF)
         │
   ┌─────▼───────┐     raw/processed sidecars
@@ -32,7 +32,7 @@ Documents (MD / TXT / HTML / PDF)
 ```
 
 ### Phase 2: Hybrid Retrieval
-```
+```text
 Query
   │
 BGE-M3 embed (query)
@@ -53,7 +53,7 @@ BGE-M3 embed (query)
 ```
 
 ### Phase 3: Generation & Verification
-```
+```text
 top-5 results + Query
   │
   ▼
@@ -72,135 +72,100 @@ LLM Judge (Verify) ──► Re-evaluates answer against cited chunks for ground
 Final Generation Result (Answer, Confidence Score, Provenance)
 ```
 
+### Phase 4: API & React Dashboard (New)
+The architecture includes a high-performance **FastAPI** backend and a **React** frontend. The frontend provides a stunning dark-mode UI with glassmorphism to interact with the RAG pipeline easily. It provides functionalities like generating answers, visualizing source citations, inspecting confidence scores, and viewing chunk metadata.
+
 ## Quickstart
 
-### 1. Install dependencies
+### Option A: Complete Docker Environment (Recommended)
 
-```bash
-python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-```
+1. **Configure Environment**
+   ```bash
+   cp .env.example .env
+   # Add your LLM API Keys inside .env (e.g. GEMINI_API_KEY)
+   ```
 
-### 2. Configure environment
+2. **Run Everything**
+   ```bash
+   docker-compose up --build -d
+   ```
+   This spins up ChromaDB, the FastAPI backend on port 8000, and the React frontend on port 80.
+   
+3. **Seed Initial Data**
+   ```bash
+   # Make sure Python is installed locally and dependencies are present
+   pip install requests
+   python scripts/seed_corpus.py docs
+   ```
 
-```bash
-cp .env.example .env
-```
-Edit `.env` to add your API keys (e.g., `GEMINI_API_KEY`, `OPENAI_API_KEY`).
+4. **Open Dashboard**
+   Navigate to [http://localhost](http://localhost) in your browser.
 
-### 3. Start ChromaDB
+### Option B: Local Python Execution
 
-```bash
-docker compose up -d chromadb
-```
+1. **Install Dependencies**
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate      # Windows: .venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
 
-Or run without Docker (in-process ephemeral mode — data is lost on exit):
-```bash
-# Set CHROMA_USE_SERVER=false in .env
-```
+2. **Configure Environment**
+   ```bash
+   cp .env.example .env
+   # Configure LLM keys and optionally set CHROMA_USE_SERVER=false for ephemeral storage
+   ```
 
-### 4. Ingest documents
-
-```bash
-# Ingest a directory (recursive, default strategy)
-python -m src.main ingest --path docs/
-
-# Ingest with semantic chunking
-python -m src.main ingest --path docs/ --strategy semantic
-
-# Force re-ingest (ignore cache)
-python -m src.main ingest --path docs/ --force-reindex
-```
-
-### 5. Ask a question!
-
-```bash
-python -m src.main ask --query "How does the ingestion pipeline work?"
-```
+3. **Start the Application**
+   ```bash
+   python run.py
+   ```
+   *Note: This will natively serve the API and the React Dashboard at [http://localhost:8000](http://localhost:8000).*
 
 ## Project Structure
 
-```
+```text
 Hybrid_RAG/
-├── config/
-│   └── settings.py          # Pydantic settings (reads .env)
+├── config/                  # Configuration & settings management
 ├── src/
-│   ├── ingestion/           # Loaders, Chunkers, Deduplicator, Storage
-│   ├── indexing/            # Embedder, ChromaDB (Dense), BM25 (Sparse)
-│   ├── retrieval/           # Retriever, Fusion (RRF), Cross-Encoder Reranker
-│   ├── generation/          # LLM Client, Prompts, Citation Parsing, Scoring
-│   ├── evaluation/          # Metrics, Runner for automated evaluation
-│   └── main.py              # Central CLI entrypoint
-├── tests/
-│   ├── fixtures/            # Sample documents (md, txt, html, pdf)
-│   └── ...                  # Unit test suite
-├── data/                    # Generated at runtime
-│   ├── raw/                 # Raw document copies
-│   ├── processed/           # Processed & chunked sidecars
-│   ├── indexes/             # BM25 sparse index persistence
-│   └── eval/                # Golden datasets and eval reports
-├── docker-compose.yml       # ChromaDB service
-├── Dockerfile               # Containerized environment
-├── requirements.txt         # Python dependencies
-└── .env.example             # Template environment variables
+│   ├── api/                 # FastAPI endpoints (POST /v1/ask, etc)
+│   ├── ingestion/           # Loaders, Chunkers, Deduplicator
+│   ├── indexing/            # ChromaDB, BM25, and Embedders
+│   ├── retrieval/           # Hybrid retriever, RRF, Cross-encoder
+│   ├── generation/          # LLMs, prompts, citation parsing
+│   ├── evaluation/          # Automated evaluation metrics & runner
+│   └── main.py              # CLI entrypoint
+├── frontend/                # Standalone CDN-based React Dashboard
+├── scripts/                 # Utility scripts (seed_corpus.py)
+├── tests/                   # Extensive Pytest suite (200+ tests)
+├── data/                    # Generated at runtime (indexes, cache)
+├── docker-compose.yml       # Orchestrates API, Frontend, and ChromaDB
+├── run.py                   # Runner script for API & static files
+└── requirements.txt         # Dependencies
 ```
 
 ## CLI Reference
 
-The `src.main` entrypoint exposes the following commands:
+While the Dashboard is the primary way to interact with the system, the `src.main` entrypoint exposes powerful tools for evaluation and administration:
 
 ### Ingestion & Indexing
-- **`ingest`**: Ingest documents into the pipeline.
-  `python -m src.main ingest --path <path> [--strategy fixed|recursive|semantic] [--force-reindex] [--no-recursive]`
-- **`stats`**: Print ChromaDB collection and BM25 index statistics.
-  `python -m src.main stats`
-- **`clear`**: Remove all chunks for a specific source file.
-  `python -m src.main clear --source <absolute-path>`
-- **`rebuild-bm25`**: Rebuild the BM25 index from current ChromaDB contents.
-  `python -m src.main rebuild-bm25`
+- **`ingest`**: `python -m src.main ingest --path <path> [--strategy fixed|recursive|semantic]`
+- **`stats`**: `python -m src.main stats`
+- **`rebuild-bm25`**: `python -m src.main rebuild-bm25`
 
 ### Retrieval & Generation
-- **`search`**: Run a hybrid query and return retrieved chunks (Phase 2).
-  `python -m src.main search --query "Your query" [--top-k N] [--no-rerank] [--json]`
-- **`ask`**: Run the full pipeline to retrieve and generate a cited answer (Phase 3).
-  `python -m src.main ask --query "Your query" [--no-verify] [--json]`
+- **`search`**: `python -m src.main search --query "Your query"`
+- **`ask`**: `python -m src.main ask --query "Your query"`
 
 ### Evaluation
 - **`eval`**: Run the evaluation suite on the current index using a golden dataset.
   `python -m src.main eval [--dataset path/to/dataset.json]`
-- **`eval-chunking`**: Run the evaluation suite across all chunking strategies (fixed, semantic, recursive) to compare performance.
+- **`eval-chunking`**: Run the evaluation suite across all chunking strategies to compare performance.
   `python -m src.main eval-chunking [--dataset path/to/dataset.json] [--data-dir path/to/docs]`
-
-## Chunking Strategies
-
-| Strategy | Description | Use When |
-|---|---|---|
-| `fixed` | Character-count windows with overlap | Baseline; fast; format-agnostic |
-| `recursive` | Separator hierarchy (headings → paragraphs → sentences) | Default; best for structured docs |
-| `semantic` | Embedding-similarity boundary detection | High-quality; expensive; topic-diverse docs |
-
-## Key Environment Variables
-
-See [`.env.example`](.env.example) for the full list with descriptions.
-
-| Variable | Default | Description |
-|---|---|---|
-| `EMBEDDING_MODEL` | `BAAI/bge-m3` | Embedding model identifier |
-| `CHUNKING_STRATEGY` | `recursive` | `fixed` \| `recursive` \| `semantic` |
-| `CHUNK_SIZE` | `512` | Target chunk size in characters |
-| `CHROMA_USE_SERVER` | `true` | `false` for dev without Docker |
-| `RETRIEVAL_TOP_K_DENSE` | `10` | Dense candidates from ChromaDB |
-| `RETRIEVAL_TOP_K_SPARSE` | `10` | Sparse candidates from BM25 |
-| `RRF_K_CONSTANT` | `60` | RRF damping factor |
-| `RERANKER_ENABLED` | `true` | Enable cross-encoder reranking |
-| `RERANKER_MODEL` | `BAAI/bge-reranker-v2-m3` | Cross-encoder model |
-| `LLM_PROVIDER` | `gemini` | `gemini` \| `openai` |
-| `GEMINI_API_KEY` | - | API key for Gemini LLM |
-| `JUDGE_ENABLED` | `true` | Enable LLM-as-judge citation verification |
 
 ## Running Tests
 
+The test suite contains over 210 unit and integration tests covering the entire pipeline.
 ```bash
 pytest tests/ -v
 ```

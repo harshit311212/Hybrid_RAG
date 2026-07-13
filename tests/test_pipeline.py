@@ -37,11 +37,14 @@ def build_pipeline(mock_settings, mock_embedder):
     chroma.connect()
     
     # Ensure clean slate for each test
+    import chromadb
     try:
-        chroma.client.delete_collection(mock_settings.CHROMA_COLLECTION_NAME)
-        chroma.connect()
+        chromadb.EphemeralClient().delete_collection(mock_settings.CHROMA_COLLECTION)
     except Exception:
         pass
+    
+    # Reconnect after deletion
+    chroma.connect()
         
     bm25_path = Path(mock_settings.BM25_INDEX_PATH)
     if bm25_path.exists():

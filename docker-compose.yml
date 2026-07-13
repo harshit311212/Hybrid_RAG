@@ -44,6 +44,38 @@ services:
     # Keep container alive for interactive use; override in CI
     command: ["python", "-m", "src.main", "stats"]
 
+  # ── RAG FastAPI Service ───────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hybrid_rag_api
+    depends_on:
+      chromadb:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      - CHROMA_HOST=chromadb
+      - CHROMA_USE_SERVER=true
+    volumes:
+      - ./data:/app/data
+      - ./docs:/app/docs:ro
+    ports:
+      - "8000:8000"
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  # ── React Frontend Dashboard ──────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: hybrid_rag_frontend
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+
 volumes:
   chroma_data:
     driver: local

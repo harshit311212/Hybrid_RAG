@@ -249,6 +249,10 @@ class IngestionPipeline:
             all_chunks = []
             for doc in documents:
                 all_chunks.extend(self._chunker.chunk(doc))
+            
+            # Re-assign chunk_index to ensure global uniqueness per file
+            for idx, chunk in enumerate(all_chunks):
+                chunk.metadata.chunk_index = idx
         except Exception as exc:
             logger.error(f"[{path.name}] Chunking failed: {exc}")
             return FileResult(

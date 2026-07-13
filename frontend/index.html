@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hybrid RAG Dashboard</title>
+    <!-- React & ReactDOM (UMD) -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel Standalone (for in-browser JSX compilation) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- CSS -->
+    <link rel="stylesheet" href="/src/index.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="text/babel">
+      const { useState, Fragment } = React;
+      
+      // Fetching relative to the API because frontend is served BY the API itself now
+      const API_URL = window.location.origin;
+
+      function App() {
+        const [query, setQuery] = useState('');
+        const [denseOnly, setDenseOnly] = useState(false);
+        const [loading, setLoading] = useState(false);
+        const [result, setResult] = useState(null);
+        const [error, setError] = useState('');
+
+        const handleSearch = async (e) => {
+          e.preventDefault();
+          if (!query.trim()) return;
+
+          setLoading(true);
+          setError('');
+          setResult(null);
+
+          try {
+            const response = await fetch(`${API_URL}/v1/ask`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ query, dense_only: denseOnly }),
+            });
+
+            if (!response.ok) {
+              throw new Error('Failed to fetch from API. Error Code: ' + response.status);
+            }
+
+            const data = await response.json();
+            setResult(data);
+          } catch (err) {
+            setError(err.message || 'An error occurred while fetching the answer.');
+          } finally {
+            setLoading(false);
+          }
+        };
+
+        const renderAnswerWithCitations = (answer, citations) => {
+          if (!answer) return null;
+          if (!citations || citations.length === 0) return <span>{answer}</span>;
+
+          const citationRegex = /\[([\d,\s]+)\]/g;
+          const parts = [];
+          let lastIndex = 0;
+          let match;
+
+          while ((match = citationRegex.exec(answer)) !== null) {
+            if (match.index > lastIndex) {
+              parts.push(answer.substring(lastIndex, match.index));
+            }
+
+            const ids = match[1].split(',').map(id => id.trim());
+            const elements = ids.map((id, idx) => (
+              <Fragment key={`${match.index}-${id}`}>
+                <a href={`#chunk-${id}`} className="citation-link" title="Jump to source chunk">[{id}]</a>
+                {idx < ids.length - 1 && ', '}
+              </Fragment>
+            ));
+
+            parts.push(<span key={match.index}>{elements}</span>);
+            lastIndex = citationRegex.lastIndex;
+          }
+
+          if (lastIndex < answer.length) {
+            parts.push(answer.substring(lastIndex));
+          }
+
+          return parts;
+        };
+
+        return (
+          <div className="app-container">
+            <header>
+              <h1>Hybrid RAG</h1>
+              <p style={{ color: 'var(--text-secondary)' }}>
+                Production-grade Retrieval-Augmented Generation
+              </p>
+            </header>
+
+            <main className="glass-panel">
+              <form onSubmit={handleSearch} className="search-form">
+                <input
+                  type="text"
+                  className="search-input"
+                  placeholder="Ask a question..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  disabled={loading}
+                />
+                <button type="submit" className="search-button" disabled={loading || !query.trim()}>
+                  {loading ? 'Searching...' : 'Search'}
+                </button>
+              </form>
+
+              <div className="controls">
+                <span>Retrieval Mode: </span>
+                <label className="toggle-switch">
+                  <input
+                    type="checkbox"
+                    checked={denseOnly}
+                    onChange={(e) => setDenseOnly(e.target.checked)}
+                    disabled={loading}
+                  />
+                  <span className="slider"></span>
+                </label>
+                <span>{denseOnly ? 'Dense Only (ChromaDB)' : 'Hybrid (ChromaDB + BM25)'}</span>
+              </div>
+            </main>
+
+            {error && (
+              <div className="glass-panel" style={{ borderLeft: '4px solid #ef4444', marginTop: '1rem' }}>
+                <p style={{ color: '#ef4444' }}>{error}</p>
+              </div>
+            )}
+
+            {result && (
+              <div className="results-container animate-fade-in" style={{ marginTop: '1.5rem' }}>
+                <div className="main-result">
+                  <div className="glass-panel answer-box">
+                    <h3>Generated Answer</h3>
+                    <div className="answer-text">
+                      {result.is_idk ? (
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          I don't have enough context to answer this question.
+                        </span>
+                      ) : (
+                        renderAnswerWithCitations(result.answer, result.verified_citations)
+                      )}
+                    </div>
+                  </div>
+
+                  {result.verified_citations && result.verified_citations.length > 0 && (
+                    <div className="glass-panel answer-box">
+                      <h3>Citation Verification</h3>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        {result.verified_citations.map((cit, idx) => (
+                          <div key={idx} style={{ fontSize: '0.9rem' }}>
+                            <strong style={{ color: cit.is_supported ? 'var(--success-color)' : '#ef4444' }}>
+                              [{cit.chunk_number}] {cit.is_supported ? 'Supported' : 'Unsupported'}:
+                            </strong>{' '}
+                            {cit.reasoning}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="sidebar">
+                  {result.confidence && (
+                    <div className="glass-panel scores-box">
+                      <h3>Confidence Scores</h3>
+                      <div className="score-row">
+                        <span className="score-label">Overall Match</span>
+                        <span className="score-value">{(result.confidence.overall_score * 100).toFixed(0)}%</span>
+                      </div>
+                      <div className="score-row">
+                        <span className="score-label">Retrieval Relevance</span>
+                        <span className="score-value">{(result.confidence.retrieval_relevance * 100).toFixed(0)}%</span>
+                      </div>
+                      <div className="score-row">
+                        <span className="score-label">Citation Support</span>
+                        <span className="score-value">{(result.confidence.citation_support * 100).toFixed(0)}%</span>
+                      </div>
+                      <div className="score-row">
+                        <span className="score-label">Completeness</span>
+                        <span className="score-value">{(result.confidence.completeness * 100).toFixed(0)}%</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="glass-panel chunks-box" style={{ marginTop: '1.5rem' }}>
+                    <h3>Retrieved Context ({result.chunks_used?.length || 0})</h3>
+                    {result.chunks_used?.map((chunk, idx) => (
+                      <div key={idx} className="chunk-card" id={`chunk-${idx + 1}`}>
+                        <div className="chunk-meta">
+                          <span>Source: {chunk.metadata?.source_file?.split('/').pop() || 'Unknown'}</span>
+                          <span>RRF: {chunk.rrf_score?.toFixed(3)}</span>
+                        </div>
+                        <div className="chunk-text" title={chunk.text}>
+                          <span style={{color: 'white', marginRight: '5px'}}>[{idx + 1}]</span>
+                          {chunk.text}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
